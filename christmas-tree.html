@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="format-detection" content="telephone=no" />
+<title>🎄 3D 粒子圣诞树 | Merry Christmas</title>
+<style>
+  :root {
+    --gold: #ffd76a;
+    --snow: #eef4ff;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #04040f;
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    color: var(--snow);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #scene { position: fixed; inset: 0; display: block; touch-action: none; }
+
+  /* 标题 */
+  #title {
+    position: fixed; top: calc(env(safe-area-inset-top, 0px) + 28px); left: 0; right: 0;
+    text-align: center; pointer-events: none; z-index: 10;
+  }
+  #title h1 {
+    font-size: clamp(26px, 8vw, 44px);
+    font-weight: 800; letter-spacing: 1px;
+    background: linear-gradient(180deg, #fff6d8 0%, var(--gold) 55%, #ff9d3c 100%);
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent; color: transparent;
+    filter: drop-shadow(0 0 12px rgba(255, 200, 80, .45));
+    animation: float 3.4s ease-in-out infinite;
+  }
+  #title .sub {
+    margin-top: 6px; font-size: 13px; letter-spacing: 2px; color: rgba(238,244,255,.55);
+  }
+  @keyframes float { 0%,100% { transform: translateY(0);} 50% { transform: translateY(-6px);} }
+
+  /* 底部提示 */
+  #hint {
+    position: fixed; bottom: calc(env(safe-area-inset-bottom, 0px) + 26px); left: 0; right: 0;
+    text-align: center; font-size: 13px; letter-spacing: 1px;
+    color: rgba(238,244,255,.5); pointer-events: none; z-index: 10;
+    animation: blink 2.6s ease-in-out infinite;
+  }
+  #hint b { color: var(--gold); font-weight: 600; }
+  @keyframes blink { 0%,100%{opacity:.35;} 50%{opacity:.9;} }
+
+  /* 音乐按钮 */
+  #music {
+    position: fixed; right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+    width: 46px; height: 46px; border-radius: 50%;
+    background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    color: var(--gold); font-size: 20px; cursor: pointer; z-index: 20;
+    display: flex; align-items: center; justify-content: center;
+    transition: transform .2s ease;
+  }
+  #music:active { transform: scale(.88); }
+  #music.on { animation: spin 3s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg);} }
+
+  /* 彩蛋全屏消息 */
+  #egg {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    z-index: 30; pointer-events: none;
+    opacity: 0; transition: opacity 1s ease;
+  }
+  #egg.show { opacity: 1; }
+  #egg .big {
+    font-size: clamp(40px, 12vw, 72px); font-weight: 900; letter-spacing: 3px;
+    background: linear-gradient(180deg,#fff 10%, #ffd76a 45%, #ff5f6d 90%);
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 0 20px rgba(255,180,80,.6));
+    animation: eggPop .8s cubic-bezier(.2,1.4,.4,1) both;
+  }
+  #egg .line {
+    margin-top: 14px; font-size: clamp(14px, 4vw, 18px); color: rgba(255,255,255,.85);
+    letter-spacing: 2px; animation: eggPop .8s .15s cubic-bezier(.2,1.4,.4,1) both;
+  }
+  @keyframes eggPop { from { transform: scale(.4); opacity: 0;} to { transform: scale(1); opacity: 1;} }
+
+  #loading {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    z-index: 40; background: #04040f; color: var(--gold); letter-spacing: 2px; font-size: 15px;
+    transition: opacity .6s ease;
+  }
+</style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <div id="title">
+    <h1>Merry Christmas</h1>
+    <div class="sub">🎄 3D 粒子圣诞树 🎄</div>
+  </div>
+
+  <div id="hint">轻点顶部 <b>⭐ 星星</b> 有彩蛋 · 拖动可旋转</div>
+
+  <button id="music" aria-label="播放音乐">🔇</button>
+
+  <div id="egg">
+    <div class="big">Merry Christmas 🎄</div>
+    <div class="line">愿你平安喜乐 · 万事胜意</div>
+    <div class="line" style="margin-top:6px;font-size:12px;opacity:.6">— 最后的小彩蛋送给你 —</div>
+  </div>
+
+  <div id="loading">🎄 加载中…</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script>
+/* ============================================================
+ *  3D 粒子圣诞树 —— 单文件 H5 版
+ *  特性：螺旋粒子树 / 彩灯装饰 / 飘雪 / 拖拽旋转 / 星星彩蛋 / 自动音乐
+ * ============================================================ */
+
+(function () {
+  "use strict";
+
+  /* ---------- 1. 渲染器与场景 ---------- */
+  const canvas = document.getElementById("scene");
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); // 限制 DPR，保证手机流畅
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x04040f, 1);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x04040f, 0.045); // 远景雾化，增加纵深感
+
+  const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 100);
+  camera.position.set(0, 1.2, 9.5);
+  camera.lookAt(0, 0.3, 0);
+
+  /* ---------- 2. 圆形柔光贴图（让粒子变成发光圆点） ---------- */
+  function makeGlowTexture() {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const ctx = c.getContext("2d");
+    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0.0, "rgba(255,255,255,1)");
+    g.addColorStop(0.35, "rgba(255,255,255,.85)");
+    g.addColorStop(0.7, "rgba(255,255,255,.25)");
+    g.addColorStop(1.0, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  }
+  const glowTex = makeGlowTexture();
+
+  /* ---------- 3. 圣诞树主体（螺旋圆锥 + 内部填充） ---------- */
+  const treeGroup = new THREE.Group(); // 整棵树放进一个组，方便拖拽旋转
+  scene.add(treeGroup);
+
+  const TREE_HEIGHT = 5.6;
+  const BASE_RADIUS = 2.5;
+
+  function buildTree() {
+    const COUNT = 3400;          // 粒子数量（手机端也能流畅）
+    const TURNS = 9;             // 螺旋圈数，越大约密
+    const pos = new Float32Array(COUNT * 3);
+    const col = new Float32Array(COUNT * 3);
+    const c = new THREE.Color();
+
+    for (let i = 0; i < COUNT; i++) {
+      const t = Math.random();                    // 0 底部 → 1 顶部
+      const y = -TREE_HEIGHT / 2 + t * TREE_HEIGHT;
+      const r = BASE_RADIUS * (1 - t);            // 半径随高度线性收缩 = 圆锥
+
+      let x, z;
+      if (i < COUNT * 0.68) {
+        // —— 螺旋主体：看起来像一圈圈缠绕的灯带 ——
+        const a = t * TURNS * Math.PI * 2;
+        const rr = r * (0.80 + Math.random() * 0.22);
+        x = Math.cos(a) * rr + (Math.random() - 0.5) * 0.12;
+        z = Math.sin(a) * rr + (Math.random() - 0.5) * 0.12;
+      } else {
+        // —— 内部随机填充：让树有体积感 ——
+        const a = Math.random() * Math.PI * 2;
+        const rr = Math.sqrt(Math.random()) * r * 0.88;
+        x = Math.cos(a) * rr;
+        z = Math.sin(a) * rr;
+      }
+
+      pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
+
+      // 颜色：绿色系，越往上越亮，带随机明暗变化
+      const hue = 118 + Math.random() * 30;                       // 绿
+      const light = 0.32 + t * 0.38 + Math.random() * 0.16;
+      c.setHSL(hue / 360, 0.72, light);
+      col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 0.16, map: glowTex, vertexColors: true,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    return new THREE.Points(geo, mat);
+  }
+  const tree = buildTree();
+  treeGroup.add(tree);
+
+  /* ---------- 4. 装饰彩球（红/金/蓝/白点缀） ---------- */
+  function buildOrnaments() {
+    const COUNT = 320;
+    const pos = new Float32Array(COUNT * 3);
+    const col = new Float32Array(COUNT * 3);
+    const palette = [
+      [1.00, 0.25, 0.30], // 红
+      [1.00, 0.78, 0.30], // 金
+      [0.30, 0.60, 1.00], // 蓝
+      [0.95, 0.45, 0.95], // 紫
+      [1.00, 0.95, 0.85], // 银白
+    ];
+    for (let i = 0; i < COUNT; i++) {
+      const t = 0.05 + Math.random() * 0.90;       // 避开最顶和最底
+      const y = -TREE_HEIGHT / 2 + t * TREE_HEIGHT;
+      const r = BASE_RADIUS * (1 - t) * 0.97;
+      const a = Math.random() * Math.PI * 2;
+      pos[i * 3] = Math.cos(a) * r;
+      pos[i * 3 + 1] = y;
+      pos[i * 3 + 2] = Math.sin(a) * r;
+      const p = palette[(Math.random() * palette.length) | 0];
+      col[i * 3] = p[0]; col[i * 3 + 1] = p[1]; col[i * 3 + 2] = p[2];
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 0.20, map: glowTex, vertexColors: true,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    return new THREE.Points(geo, mat);
+  }
+  treeGroup.add(buildOrnaments());
+
+  /* ---------- 5. 树干 ---------- */
+  function buildTrunk() {
+    const COUNT = 140;
+    const pos = new Float32Array(COUNT * 3);
+    const col = new Float32Array(COUNT * 3);
+    const c = new THREE.Color();
+    for (let i = 0; i < COUNT; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rr = Math.sqrt(Math.random()) * 0.55;
+      pos[i * 3] = Math.cos(a) * rr;
+      pos[i * 3 + 1] = -TREE_HEIGHT / 2 - Math.random() * 0.9;
+      pos[i * 3 + 2] = Math.sin(a) * rr;
+      c.setHSL(30 / 360, 0.55, 0.22 + Math.random() * 0.15);
+      col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 0.16, map: glowTex, vertexColors: true,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    return new THREE.Points(geo, mat);
+  }
+  treeGroup.add(buildTrunk());
+
+  /* ---------- 6. 树顶星星（发光光晕 + 可点击碰撞体） ---------- */
+  const STAR_Y = TREE_HEIGHT / 2 + 0.55;
+  function buildStar() {
+    const g = new THREE.Group();
+
+    // 星星核心：一小簇金色粒子
+    const COUNT = 60;
+    const pos = new Float32Array(COUNT * 3);
+    const col = new Float32Array(COUNT * 3);
+    for (let i = 0; i < COUNT; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rr = Math.sqrt(Math.random()) * 0.28;
+      pos[i * 3] = Math.cos(a) * rr;
+      pos[i * 3 + 1] = (Math.random() - 0.5) * 0.28;
+      pos[i * 3 + 2] = Math.sin(a) * rr;
+      col[i * 3] = 1; col[i * 3 + 1] = 0.85; col[i * 3 + 2] = 0.35;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    const core = new THREE.Points(geo, new THREE.PointsMaterial({
+      size: 0.24, map: glowTex, vertexColors: true,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    g.add(core);
+
+    // 大光晕（Sprite 始终面向相机）
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color: 0xffd76a, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.9,
+    }));
+    halo.scale.set(1.6, 1.6, 1);
+    g.add(halo);
+
+    g.position.y = STAR_Y;
+    return g;
+  }
+  const star = buildStar();
+  treeGroup.add(star);
+
+  // 不可见碰撞球，用来做“点中星星”的检测
+  const starHit = new THREE.Mesh(
+    new THREE.SphereGeometry(0.7, 8, 8),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  starHit.position.y = STAR_Y;
+  treeGroup.add(starHit);
+
+  /* ---------- 7. 飘雪 ---------- */
+  const SNOW_COUNT = 420;
+  const snowPos = new Float32Array(SNOW_COUNT * 3);
+  const snowSpeed = new Float32Array(SNOW_COUNT);
+  const snowRange = { x: 7, y: 6, z: 4 };
+  function buildSnow() {
+    const col = new Float32Array(SNOW_COUNT * 3);
+    for (let i = 0; i < SNOW_COUNT; i++) {
+      snowPos[i * 3] = (Math.random() - 0.5) * snowRange.x * 2;
+      snowPos[i * 3 + 1] = (Math.random() - 0.5) * snowRange.y * 2;
+      snowPos[i * 3 + 2] = (Math.random() - 0.5) * snowRange.z * 2;
+      snowSpeed[i] = 0.4 + Math.random() * 1.1;
+      const b = 0.7 + Math.random() * 0.3;
+      col[i * 3] = b; col[i * 3 + 1] = b; col[i * 3 + 2] = 1;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(snowPos, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 0.13, map: glowTex, vertexColors: true,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.8,
+    });
+    return new THREE.Points(geo, mat);
+  }
+  const snow = buildSnow();
+  scene.add(snow);
+
+  function updateSnow(dt) {
+    const pos = snow.geometry.attributes.position.array;
+    for (let i = 0; i < SNOW_COUNT; i++) {
+      pos[i * 3 + 1] -= snowSpeed[i] * dt;
+      pos[i * 3] += Math.sin(Date.now() * 0.001 + i) * 0.0004; // 轻微左右飘
+      if (pos[i * 3 + 1] < -snowRange.y) {
+        pos[i * 3 + 1] = snowRange.y;
+        pos[i * 3] = (Math.random() - 0.5) * snowRange.x * 2;
+        pos[i * 3 + 2] = (Math.random() - 0.5) * snowRange.z * 2;
+      }
+    }
+    snow.geometry.attributes.position.needsUpdate = true;
+  }
+
+  /* ---------- 8. 彩蛋：烟花粒子系统 ---------- */
+  const FIRE_MAX = 500;
+  const fireGeo = new THREE.BufferGeometry();
+  const firePosArr = new Float32Array(FIRE_MAX * 3);
+  const fireColArr = new Float32Array(FIRE_MAX * 3);
+  const fireVel = new Float32Array(FIRE_MAX * 3);
+  const fireLife = new Float32Array(FIRE_MAX); // 0 = 死亡
+  fireGeo.setAttribute("position", new THREE.BufferAttribute(firePosArr, 3));
+  fireGeo.setAttribute("color", new THREE.BufferAttribute(fireColArr, 3));
+  const fire = new THREE.Points(fireGeo, new THREE.PointsMaterial({
+    size: 0.22, map: glowTex, vertexColors: true,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  fire.visible = false;
+  treeGroup.add(fire);
+
+  let fireCursor = 0;
+  function spawnFirework() {
+    // 在星星周围同时炸开 3 朵烟花
+    for (let b = 0; b < 3; b++) {
+      const cx = (Math.random() - 0.5) * 1.2;
+      const cy = STAR_Y + (Math.random() - 0.5) * 0.4;
+      const cz = (Math.random() - 0.5) * 1.2;
+      const palette = [
+        [1, .35, .35], [1, .8, .3], [.4, .6, 1], [1, .5, .9], [.5, 1, .6],
+      ];
+      const base = palette[(Math.random() * palette.length) | 0];
+      const n = 70;
+      for (let i = 0; i < n; i++) {
+        const idx = fireCursor; fireCursor = (fireCursor + 1) % FIRE_MAX;
+        const th = Math.random() * Math.PI * 2;
+        const ph = Math.acos(2 * Math.random() - 1); // 球面均匀分布
+        const sp = 1.6 + Math.random() * 2.6;
+        firePosArr[idx * 3] = cx;
+        firePosArr[idx * 3 + 1] = cy;
+        firePosArr[idx * 3 + 2] = cz;
+        fireVel[idx * 3] = Math.sin(ph) * Math.cos(th) * sp;
+        fireVel[idx * 3 + 1] = Math.cos(ph) * sp;
+        fireVel[idx * 3 + 2] = Math.sin(ph) * Math.sin(th) * sp;
+        fireLife[idx] = 1.0 + Math.random() * 0.6;
+        const jitter = 0.6 + Math.random() * 0.4;
+        fireColArr[idx * 3] = Math.min(1, base[0] * jitter);
+        fireColArr[idx * 3 + 1] = Math.min(1, base[1] * jitter);
+        fireColArr[idx * 3 + 2] = Math.min(1, base[2] * jitter);
+      }
+    }
+    fire.visible = true;
+  }
+
+  function updateFire(dt) {
+    if (!fire.visible) return;
+    let anyAlive = false;
+    for (let i = 0; i < FIRE_MAX; i++) {
+      if (fireLife[i] <= 0) { continue; }
+      fireLife[i] -= dt * 1.1;
+      if (fireLife[i] <= 0) {
+        // 加色混合下，黑色 = 不可见
+        fireColArr[i * 3] = fireColArr[i * 3 + 1] = fireColArr[i * 3 + 2] = 0;
+        firePosArr[i * 3 + 1] = -999;
+      } else {
+        anyAlive = true;
+        firePosArr[i * 3] += fireVel[i * 3] * dt;
+        firePosArr[i * 3 + 1] += fireVel[i * 3 + 1] * dt;
+        firePosArr[i * 3 + 2] += fireVel[i * 3 + 2] * dt;
+        fireVel[i * 3 + 1] -= 2.6 * dt; // 重力
+        fireVel[i * 3] *= 0.985; fireVel[i * 3 + 1] *= 0.985; fireVel[i * 3 + 2] *= 0.985;
+        const fade = fireLife[i];
+        fireColArr[i * 3] *= 0.92 + 0.08 * fade;
+        fireColArr[i * 3 + 1] *= 0.92 + 0.08 * fade;
+        fireColArr[i * 3 + 2] *= 0.92 + 0.08 * fade;
+      }
+    }
+    if (!anyAlive) fire.visible = false;
+    fireGeo.attributes.position.needsUpdate = true;
+    fireGeo.attributes.color.needsUpdate = true;
+  }
+
+  /* ---------- 9. 彩蛋触发逻辑 ---------- */
+  const eggEl = document.getElementById("egg");
+  let eggFired = false;
+  let starTaps = 0;
+  let eggTimer = null; // 45 秒后自动触发一次小彩蛋
+
+  function fireEgg() {
+    if (eggFired) return;
+    eggFired = true;
+    spawnFirework();
+    eggEl.classList.add("show");
+    playJingleBells(); // 彩蛋时播放音乐
+    setTimeout(spawnFirework, 900);
+    setTimeout(spawnFirework, 1800);
+  }
+
+  /* ---------- 10. 输入：拖拽旋转 + 点星星 ---------- */
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  let dragging = false, lastX = 0, lastY = 0, moved = 0;
+  const ROT = { y: 0.6, x: 0.12 };
+  const ROT_TARGET = { y: 0.6, x: 0.12 };
+
+  canvas.addEventListener("pointerdown", (e) => {
+    dragging = true; moved = 0;
+    lastX = e.clientX; lastY = e.clientY;
+    ensureAudio(); // 首次交互解锁音频
+  }, { passive: true });
+
+  window.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    moved += Math.abs(dx) + Math.abs(dy);
+    lastX = e.clientX; lastY = e.clientY;
+    ROT_TARGET.y += dx * 0.005;
+    ROT_TARGET.x = Math.max(-0.6, Math.min(0.9, ROT_TARGET.x + dy * 0.003));
+  });
+
+  window.addEventListener("pointerup", (e) => {
+    if (!dragging) return;
+    dragging = false;
+    if (moved < 8) { // 判定为“点击”
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObject(starHit);
+      if (hits.length > 0) {
+        starTaps++;
+        spawnFirework();                 // 每点一下星星放一小朵烟花
+        if (starTaps >= 3) fireEgg();    // 连点 3 次触发大彩蛋
+      }
+    }
+  });
+
+  /* ---------- 11. 音乐（WebAudio 合成《铃儿响叮当》） ---------- */
+  let audioCtx = null, musicOn = false, musicTimer = null;
+  const musicBtn = document.getElementById("music");
+  const NOTE = {
+    C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, B4: 493.88,
+    C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99,
+  };
+  // 旋律：[音名, 拍数]
+  const MELODY = [
+    ["E5",1],["E5",1],["E5",2],["E5",1],["E5",1],["E5",2],
+    ["E5",1],["G5",1],["C5",1.5],["D5",0.5],["E5",4],
+    ["F5",1],["F5",1],["F5",1],["F5",1],["F5",1],["E5",1],["E5",1],["E5",0.5],["E5",0.5],
+    ["E5",1],["D5",1],["D5",1],["E5",1],["D5",2],["G5",2],
+    ["E5",1],["E5",1],["E5",2],["E5",1],["E5",1],["E5",2],
+    ["E5",1],["G5",1],["C5",1.5],["D5",0.5],["E5",4],
+    ["F5",1],["F5",1],["F5",1],["F5",1],["F5",1],["E5",1],["E5",1],["E5",1],
+    ["G5",1],["G5",1],["F5",1],["D5",1],["C5",4],
+  ];
+  const BEAT = 0.30; // 每拍秒数
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  }
+
+  function scheduleMelody(startAt) {
+    let t = startAt;
+    for (const [name, beats] of MELODY) {
+      const dur = beats * BEAT;
+      playTone(NOTE[name], t, dur * 0.92);
+      t += dur;
+    }
+    return t;
+  }
+
+  function playTone(freq, start, dur) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "triangle";
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(0.18, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(start); osc.stop(start + dur + 0.05);
+  }
+
+  function playJingleBells() {
+    ensureAudio();
+    if (!audioCtx || musicOn) return;
+    musicOn = true;
+    musicBtn.textContent = "🎵";
+    musicBtn.classList.add("on");
+    let next = audioCtx.currentTime + 0.1;
+    (function loop() {
+      const end = scheduleMelody(next);
+      const total = end - next;
+      musicTimer = setTimeout(loop, (total - 0.1) * 1000);
+      next = end;
+    })();
+  }
+
+  function stopMusic() {
+    musicOn = false;
+    if (musicTimer) clearTimeout(musicTimer);
+    musicBtn.textContent = "🔇";
+    musicBtn.classList.remove("on");
+  }
+
+  musicBtn.addEventListener("click", () => {
+    ensureAudio();
+    if (musicOn) stopMusic(); else playJingleBells();
+  });
+
+  /* ---------- 12. 主循环 ---------- */
+  const clock = new THREE.Clock();
+  const title = document.getElementById("title");
+  let autoRotate = true;
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+
+    // 平滑旋转（拖拽结束后的惯性 + 自动缓慢旋转）
+    if (!dragging) {
+      ROT_TARGET.y += 0.12 * dt; // 自动旋转
+    }
+    ROT.y += (ROT_TARGET.y - ROT.y) * 0.08;
+    ROT.x += (ROT_TARGET.x - ROT.x) * 0.08;
+    treeGroup.rotation.y = ROT.y;
+    treeGroup.rotation.x = ROT.x;
+
+    // 星星呼吸闪烁
+    const pulse = 1 + Math.sin(Date.now() * 0.004) * 0.12;
+    star.children[1].scale.set(1.6 * pulse, 1.6 * pulse, 1);
+
+    updateSnow(dt);
+    updateFire(dt);
+
+    renderer.render(scene, camera);
+  }
+
+  /* ---------- 13. 自适应窗口 ---------- */
+  window.addEventListener("resize", () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  /* ---------- 14. 启动 ---------- */
+  const loading = document.getElementById("loading");
+
+  function start() {
+    // 45 秒后如果还没手动触发，自动放一个小彩蛋（对应视频“最后 45 秒彩蛋”的设定）
+    eggTimer = setTimeout(() => { if (!eggFired) fireEgg(); }, 45000);
+    loading.style.opacity = "0";
+    setTimeout(() => loading.remove(), 700);
+    animate();
+  }
+
+  if (typeof THREE !== "undefined") {
+    start();
+  } else {
+    loading.innerHTML = "❌ 网络加载失败，请检查网络后刷新重试";
+  }
+})();
+</script>
+</body>
+</html>
